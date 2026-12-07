@@ -2,6 +2,7 @@ import base64
 import datetime
 import importlib.util
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
 
@@ -31,6 +32,38 @@ class Response:
 
 
 class CheckinTests(unittest.TestCase):
+    def test_capsolver_failure_records_task_id_and_error_code(self):
+        monitor = load_monitor()
+        created = mock.Mock()
+        created.json.return_value = {"taskId": "test-task"}
+        failed = mock.Mock()
+        failed.json.return_value = {
+            "errorId": 1,
+            "errorCode": "ERROR_CAPTCHA_UNSOLVABLE",
+            "errorDescription": "Failed to solve the captcha: 1505",
+        }
+
+        with ExitStack() as stack:
+            stack.enter_context(
+                mock.patch.object(monitor, "get_captcha_api_key", return_value="test-key")
+            )
+            stack.enter_context(
+                mock.patch.object(monitor.requests, "post", side_effect=[created, failed])
+            )
+            stack.enter_context(mock.patch.object(monitor.time, "sleep"))
+            log = stack.enter_context(mock.patch("builtins.print"))
+            solution, error = monitor.solve_geetest_v4(
+                "https://ikuuu.example", "test-captcha", {}, {}
+            )
+
+        self.assertIsNone(solution)
+        self.assertIn("ERROR_CAPTCHA_UNSOLVABLE", error)
+        self.assertIn("1505", error)
+        logged = [call.args[0] for call in log.call_args_list]
+        self.assertTrue(any("taskId=test-task" in line for line in logged))
+        self.assertFalse(any("尝试下一个" in line for line in logged))
+        self.assertFalse(any("test-key" in line for line in logged))
+
     def test_login_build_error_appears_only_in_notification_details(self):
         monitor = load_monitor()
         error = "验证码解码失败: CapSolver getTaskResult失败: Failed to solve the captcha: 1505"

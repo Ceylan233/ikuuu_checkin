@@ -542,7 +542,13 @@ def solve_captcha_capsolver(base_url, captcha_id, solver_cfg, stats=None):
         except Exception as e:
             return None, f'CapSolver getTaskResult异常: {repr(e)}'
         if data.get('errorId', 0) != 0:
-            return None, f"CapSolver getTaskResult失败: {data.get('errorDescription', '')}"
+            error_code = data.get('errorCode') or '未提供'
+            print(
+                f"  [验证码] CapSolver 任务失败，taskId={task_id}，errorCode={error_code}",
+                flush=True,
+            )
+            description = data.get('errorDescription') or '未提供错误描述'
+            return None, f"CapSolver getTaskResult失败 ({error_code}): {description}"
         if data.get('status') == 'ready':
             return data.get('solution'), None
     return None, 'CapSolver 解码超时'
@@ -615,7 +621,7 @@ def solve_geetest_v4(base_url, captcha_id, init_params, solver_cfg, stats=None):
         if solution:
             print(f"  [验证码] {provider} 已返回解码结果", flush=True)
             return solution, None
-        print(f"  [验证码] {provider} 未完成解码，尝试下一个可用服务", flush=True)
+        print(f"  [验证码] {provider} 未完成解码", flush=True)
         last_err = err or ''
 
     if attempted == 0:
