@@ -1,3 +1,5 @@
+import base64
+import datetime
 import importlib.util
 import unittest
 from pathlib import Path
@@ -29,6 +31,65 @@ class Response:
 
 
 class CheckinTests(unittest.TestCase):
+    def test_login_build_error_appears_only_in_notification_details(self):
+        monitor = load_monitor()
+        error = "验证码解码失败: CapSolver getTaskResult失败: Failed to solve the captcha: 1505"
+        email = "user@example.com"
+        with mock.patch.object(monitor, "load_session_cookie", return_value=None):
+            with mock.patch.object(monitor, "build_login_body", return_value=(None, None, error)):
+                success, message, flow, reset_days, expire_date, balance = monitor.ikuuu_signin(
+                    email, "example-password"
+                )
+
+        self.assertFalse(success)
+        results = [{
+            "email": email,
+            "success": success,
+            "message": message,
+            "flow": flow,
+            "reset_days": reset_days,
+            "expire_date": expire_date,
+            "balance": balance,
+        }]
+        with mock.patch.object(monitor, "send_smtp_mail") as send:
+            monitor.send_email_notification(results, "ikuuu.example")
+
+        _, content = send.call_args.args
+        self.assertEqual(content.count(error), 1)
+        self.assertIn(f"详情：登录失败：{error}", content)
+        self.assertIn("下次流量重置：无法获取\n", content)
+        self.assertEqual(monitor.format_day_count("20"), "20天")
+        self.assertEqual(monitor.format_day_count(0), "0天")
+        self.assertEqual(monitor.format_day_count("未知"), "未知")
+
+    def test_unknown_membership_expiry_omits_unknown_day_count(self):
+        monitor = load_monitor()
+        session = mock.Mock()
+        session.get.return_value = Response("https://ikuuu.example/user")
+
+        _, _, expire_date, _ = monitor.get_user_info(session, "https://ikuuu.example")
+
+        self.assertEqual(expire_date, "未知")
+
+    def test_known_membership_expiry_is_displayed_without_reset_data(self):
+        monitor = load_monitor()
+        expiry = datetime.date.today() + datetime.timedelta(days=20)
+        html = (
+            '<div class="card card-statistic-2"><h4>会员时长</h4>'
+            f'<li class="breadcrumb-item">{expiry}</li></div>'
+        )
+        wrapped = 'var originBody = "' + base64.b64encode(html.encode()).decode() + '"'
+        session = mock.Mock()
+        session.get.side_effect = [
+            Response("https://ikuuu.example/user", text=wrapped),
+            Response("https://ikuuu.example/user/code"),
+        ]
+
+        _, reset_days, expire_date, _ = monitor.get_user_info(session, "https://ikuuu.example")
+
+        self.assertEqual(reset_days, "未知")
+        self.assertEqual(expire_date, f"{expiry}(总剩余20天)")
+
     def test_checkin_retries_after_login_page_then_succeeds(self):
         monitor = load_monitor()
         session = mock.Mock()
@@ -63,8 +124,6 @@ class CheckinTests(unittest.TestCase):
             '<div class="card card-statistic-2"><h4>剩余流量</h4>'
             '<span class="counter">12.34</span> GB</div>'
         )
-        import base64
-
         wrapped = 'var originBody = "' + base64.b64encode(html.encode()).decode() + '"'
         response = Response("https://ikuuu.example/user", text=wrapped)
         session = mock.Mock()

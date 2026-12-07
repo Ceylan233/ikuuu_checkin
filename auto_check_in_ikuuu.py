@@ -1290,11 +1290,15 @@ def get_remaining_flow(session, base_url):
         return "流量获取异常", str(e)
 
 
+def format_day_count(value):
+    value = str(value)
+    return f"{value}天" if value.isdecimal() else value
+
+
 def get_user_info(session, base_url):
     flow = "未知"
     reset_days = "未知"
     expire_date = "未知"
-    expire_days = "未知"
     balance = "未知"
 
     try:
@@ -1444,25 +1448,19 @@ def get_user_info(session, base_url):
                     print(f"  购买时间:{purchase_time}")
                     print(f"  下次重置:{next_reset}")
                     print(f"  剩余总天数:{reset_days}")
-                expire_days = "未知"
+        expire_info = expire_date
+        if expire_date != "未知":
+            try:
+                expire_dt = datetime.date.fromisoformat(expire_date)
+                expire_days = (expire_dt - datetime.date.today()).days
+                expire_info = f"{expire_date}(总剩余{expire_days}天)"
+            except ValueError:
+                pass
 
-                try:
-                    expire_dt = datetime.datetime.strptime(
-                        expire_date,
-                        "%Y-%m-%d"
-                    )
-
-                    expire_days = (
-                            expire_dt.date()
-                            - datetime.datetime.now().date()
-                    ).days
-
-                except Exception:
-                    pass
         return (
             flow,
             str(reset_days),
-            f"{expire_date}(总剩余{expire_days}天)",
+            expire_info,
             balance
         )
 
@@ -1573,10 +1571,10 @@ def ikuuu_signin(email, password, mailbox_password=""):
             return (
                 False,
                 f"登录失败：{build_err}",
-                build_err,
-                build_err,
-                build_err,
-                build_err
+                '无法获取',
+                '无法获取',
+                '无法获取',
+                '无法获取'
             )
 
         email_code_requested_at = time.time()
@@ -1738,7 +1736,7 @@ def send_qinglong_notification(results, current_domain):
         message.append(f"   状态：{status}")
         message.append(f"   详情：{res['message']}")
         message.append(f"   剩余流量：{res['flow']}")
-        message.append(f"   下次流量重置：{res['reset_days']}天")
+        message.append(f"   下次流量重置：{format_day_count(res['reset_days'])}")
         message.append(f"   会员到期：{res['expire_date']}")
         message.append(f"   钱包余额：{res['balance']}")
         message.append("--------------------------------")
@@ -1780,7 +1778,7 @@ def send_email_notification(results, current_domain, captcha_info=None):
         message.append(f"   状态：{status}")
         message.append(f"   详情：{res['message']}")
         message.append(f"   剩余流量：{res['flow']}")
-        message.append(f"   下次流量重置：{res['reset_days']}天")
+        message.append(f"   下次流量重置：{format_day_count(res['reset_days'])}")
         message.append(f"   会员到期：{res['expire_date']}")
         message.append(f"   钱包余额：{res['balance']}")
         message.append("-" * 50)
@@ -1823,7 +1821,7 @@ def send_outlookmail_notification(results, current_domain):
         message.append(f"   状态：{status}")
         message.append(f"   详情：{res['message']}")
         message.append(f"   剩余流量：{res['flow']}")
-        message.append(f"   下次流量重置：{res['reset_days']}天")
+        message.append(f"   下次流量重置：{format_day_count(res['reset_days'])}")
         message.append(f"   会员到期：{res['expire_date']}")
         message.append(f"   钱包余额：{res['balance']}")
         message.append("--------------------------------")
@@ -1929,7 +1927,7 @@ if __name__ == "__main__":
         status_icon = "✅" if success else "❌"
         print(f"  {status_icon} 结果: {msg}")
         print(f"  📊 剩余流量: {flow}")
-        print(f"  🔄 下次流量重置: {reset_days}天")
+        print(f"  🔄 下次流量重置: {format_day_count(reset_days)}")
         print(f"  👑 会员到期: {expire_date}")
         print(f"  💰 钱包余额: {balance}")
 
@@ -1959,7 +1957,7 @@ if __name__ == "__main__":
         print(f"{status_icon} {res['email']}")
         print(f"   详情: {res['message']}")
         print(f"   剩余流量: {res['flow']}")
-        print(f"   下次流量重置: {res['reset_days']}天")
+        print(f"   下次流量重置: {format_day_count(res['reset_days'])}")
         print(f"   会员到期: {res['expire_date']}")
         print(f"   钱包余额: {res['balance']}")
 
